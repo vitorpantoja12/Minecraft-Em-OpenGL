@@ -224,6 +224,8 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 /* PELE a OLHO não aparecem no mundo: são as cores do personagem.     */
 /* ------------------------------------------------------------------ */
 
+#define SLOT_VAZIO    -1
+#define SLOT_HANDGUN  -2
 #define VAZIO   0
 #define GRAMA   1
 #define TERRA   2
@@ -555,6 +557,7 @@ extern unsigned int semente;        /* semente do mundo (lida de argv em main) *
    direito coloca; o número de cada espaço é quantos itens daquele tipo
    foram recolhidos (contagem[], da semana 9). */
 #define NUM_ITENS 9
+extern int tiposSlots[NUM_ITENS];
 extern int tiposItens[NUM_ITENS];
 extern int itemSelecionado;
 
@@ -947,6 +950,7 @@ TexturaUI texturaVersao;
 TexturaUI texturaHudVida;           /* sprites do HUD (opcionais) */
 TexturaUI texturaHudArmor;
 TexturaUI texturaHudDigitos;        /* 10 dígitos lado a lado, 0 a 9 */
+TexturaUI texturaHudHandgun;
 
 void carregaAtlas(void)
 {
@@ -1042,6 +1046,7 @@ void carregaTexturasUI(void)
     texturaHudVida    = carregaSpriteOpcional("assets/ui/hud_vida.ppm");
     texturaHudArmor   = carregaSpriteOpcional("assets/ui/hud_armor.ppm");
     texturaHudDigitos = carregaSpriteOpcional("assets/ui/hud_digitos.ppm");
+    texturaHudHandgun = carregaSpriteOpcional("assets/ui/hud_handgun.ppm");
     texturaLogo = carregaUmaTexturaUI("assets/ui/ui_logo.ppm");
     texturaSubtitulo = carregaUmaTexturaUI("assets/ui/ui_subtitulo.ppm");
     texturaVersao = carregaUmaTexturaUI("assets/ui/ui_versao.ppm");
@@ -2939,6 +2944,18 @@ void iniciaMundo(void)
     criaItem(MACA,   13.5f, topoDaColuna(13, 10) + 1.05f, 10.5f);
 }
 
+int tiposSlots[NUM_ITENS] = {
+    GRAMA,
+    SLOT_HANDGUN,
+    SLOT_VAZIO,
+    SLOT_VAZIO,
+    SLOT_VAZIO,
+    SLOT_VAZIO,
+    SLOT_VAZIO,
+    SLOT_VAZIO,
+    SLOT_VAZIO
+};
+
 int tiposItens[NUM_ITENS] = {
     GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO
 };
@@ -3792,6 +3809,8 @@ void colocaBlocoMirado(void)
     int tipo = tiposItens[itemSelecionado];
     int anterior, ok, i;
 
+    if (tipo < 0 || tipo >= NUM_TIPOS) return;
+
     if (!dentroDoMundo(alvo.ax, alvo.ay, alvo.az)) return;
     anterior = blocoNoMundo(alvo.ax, alvo.ay, alvo.az);
     if (anterior != VAZIO && anterior != AGUA) return;
@@ -3938,7 +3957,7 @@ void carregaFase(void)
 void mudaBlocoDoEspaco(int passo)
 {
     static const int paleta[] = {
-        GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO,
+        AGUA, NEVE, VIDRO,
         CONCRETO, METAL, AZULEJO, CAIXA, PERIGO, PAINEL, LUZ,
         ORGANICO, XEN_CHAO, PORTAL
     };
@@ -5004,6 +5023,13 @@ void teclado(unsigned char tecla, int x, int y)
             usaTexturasProcedurais = !usaTexturasProcedurais;
             sujaTodosOsPedacos();           /* as listas gravaram a textura */
             break;
+        case 'b': 
+            danoNoJogador(10); 
+            break;                /* TESTE do HUD: remover depois */
+        case 'm': 
+            ganhaArmor(25); 
+            curaJogador(10); 
+            break;  /* TESTE do HUD: remover depois */
         case 'k':                           /* semana 12: 4 pedaços à frente */
             saltoDemonstracao();
             break;
@@ -5746,27 +5772,69 @@ static void desenhaBarraItens(void)
     retangulo(x0, y0, x0 + largura, y0 + alturaPainel);
     glDisable(GL_BLEND);
 
-    /* Limpa somente a profundidade para os cubos da interface nao serem
-       escondidos pela cena 3D ja desenhada. */
     glClear(GL_DEPTH_BUFFER_BIT);
 
     for (i = 0; i < NUM_ITENS; i++) {
         float x = x0 + 12.0f + i * (lado + espaco);
+        int tipo = tiposSlots[i];
+
         glColor3f(i == itemSelecionado ? 1.0f : 0.35f,
                   i == itemSelecionado ? 0.85f : 0.35f,
                   i == itemSelecionado ? 0.20f : 0.35f);
-        retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
-        desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
-        glDisable(GL_TEXTURE_2D);
-        { char quantidade[16];
-          sprintf(quantidade, "%d", contagem[tiposItens[i]]);
-          float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
-          float textoY = y0 + 15.0f;
-          /* sombra preta deslocada para destacar o numero */
-          glColor3f(0.0f, 0.0f, 0.0f);
-          escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
-          glColor3f(1.0f, 1.0f, 1.0f);
-          escreve(FONTE, textoX, textoY, quantidade); }
+
+        retangulo(x - 2.0f, y0 + 10.0f,
+                  x + lado + 2.0f, y0 + lado + 14.0f);
+
+        /* Espaço vazio: não desenha ícone nem quantidade. */
+        if (tipo == SLOT_VAZIO)
+            continue;
+
+        /* Handgun: desenha o PPM, sem quantidade. */
+        if (tipo == SLOT_HANDGUN) {
+            if (texturaHudHandgun.id != 0) {
+                float tamanho = lado * 0.78f;
+                float proporcao = (float)texturaHudHandgun.largura /
+                                  texturaHudHandgun.altura;
+                float larguraImagem = tamanho;
+                float alturaImagem = tamanho;
+
+                if (proporcao > 1.0f)
+                    alturaImagem = tamanho / proporcao;
+                else
+                    larguraImagem = tamanho * proporcao;
+
+                desenhaImagemUI(
+                    &texturaHudHandgun,
+                    x + (lado - larguraImagem) / 2.0f,
+                    y0 + 12.0f + (lado - alturaImagem) / 2.0f,
+                    larguraImagem,
+                    alturaImagem
+                );
+            }
+            continue;
+        }
+
+        /* Blocos: mantém o desenho 3D e a quantidade. */
+        if (tipo >= 0 && tipo < NUM_TIPOS) {
+            char quantidade[16];
+
+            desenhaIconeBloco3D(tipo, x, y0 + 12.0f, lado);
+
+            sprintf(quantidade, "%d", contagem[tipo]);
+
+            {
+                float textoX = x + lado -
+                               larguraTexto(FONTE, quantidade) - 3.0f;
+                float textoY = y0 + 15.0f;
+
+                glColor3f(0.0f, 0.0f, 0.0f);
+                escreve(FONTE, textoX + 1.0f,
+                        textoY - 1.0f, quantidade);
+
+                glColor3f(1.0f, 1.0f, 1.0f);
+                escreve(FONTE, textoX, textoY, quantidade);
+            }
+        }
     }
 }
 
@@ -5958,12 +6026,20 @@ static float desenhaNumeroHud(float x, float y, int valor, float altura)
         return larguraTexto(FONTE_TITULO, texto);
     }
     {
-        float larguraDigito = altura * (texturaHudDigitos.largura / 10.0f)
-                                     / texturaHudDigitos.altura;
+        float larguraDigito = altura * (texturaHudDigitos.largura / 10.0f) / texturaHudDigitos.altura;
+        float alturaNumero = altura * 0.50f;
+        float yNumero = y + (altura - alturaNumero) * 0.5f;
+
         for (i = 0; i < n; i++) {
             int d = texto[i] - '0';
-            desenhaRecorteUI(&texturaHudDigitos, x + i * larguraDigito, y,
-                             larguraDigito, altura, d / 10.0f, (d + 1) / 10.0f);
+
+            desenhaRecorteUI(&texturaHudDigitos,
+                     x + i * larguraDigito,
+                     yNumero,
+                     larguraDigito,
+                     alturaNumero,
+                     d / 10.0f,
+                     (d + 1) / 10.0f);
         }
         return n * larguraDigito;
     }
