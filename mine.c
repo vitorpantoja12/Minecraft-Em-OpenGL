@@ -666,7 +666,7 @@ int  caixaLivre(float x, float y, float z, float largura, float altura);
 int  posicaoLivre(float x, float y, float z);
 int  moveCaixa(float *x, float *y, float *z, float largura, float altura,
                float dx, float dy, float dz);
-void moveJogador(float dx, float dy, float dz);
+int moveJogador(float dx, float dy, float dz);
 
 /*
  * Orientação do olhar, lente (projeção), posição da câmera em primeira
@@ -3101,14 +3101,17 @@ int moveCaixa(float *x, float *y, float *z, float largura, float altura,
     return bloqueios;
 }
 
-void moveJogador(float dx, float dy, float dz)
+int moveJogador(float dx, float dy, float dz)
 {
     int b = moveCaixa(&jogadorX, &jogadorY, &jogadorZ,
                       LARGURA_JOGADOR, ALTURA_JOGADOR, dx, dy, dz);
 
     jogadorNoChao = (b & BLOQ_BAIXO) != 0;
+
     if (b & (BLOQ_BAIXO | BLOQ_CIMA))
-        velocidadeY = 0.0f;                 /* pisou ou bateu a cabeça */
+        velocidadeY = 0.0f;
+
+    return b;
 }
 
 /* ================================================================== */
@@ -5252,6 +5255,9 @@ int ultimoTempo = 0;    /* tempo da atualização anterior, em ms */
 float faseCaminhada = 0.0f;      /* radianos; avança com a distância andada */
 float amplitudeCaminhada = 0.0f; /* 0 parado, 1 andando; suaviza o balanço */
 
+float velocidadeJogadorX = 0.0f;
+float velocidadeJogadorZ = 0.0f;
+
 static float dtDoQuadro = 0.0f;     /* o dt da última atualizaJogo, para o áudio */
 
 static void atualizaJogo(void)
@@ -5346,16 +5352,45 @@ static void atualizaJogo(void)
     if (velocidadeY < -VELOCIDADE_QUEDA_MAXIMA)
         velocidadeY = -VELOCIDADE_QUEDA_MAXIMA;
 
-    float antesX = jogadorX, antesZ = jogadorZ;
-    /* o impacto é lido ANTES de moveJogador zerar a velocidade vertical */
-    int estavaNoChao = jogadorNoChao;
-    float velocidadeImpacto = velocidadeY;
-    moveJogador(mx * passo, velocidadeY * dt, mz * passo);
-    if (!estavaNoChao && jogadorNoChao && velocidadeImpacto < -2.0f) {
-        int solo = materialDeApoio();       /* poeira e passo ao aterrissar */
-        if (solo != AGUA && solo != VAZIO) s11_land(jogadorX, jogadorY, jogadorZ, solo);
-    }
-    atualizaPedacos();      /* semana 12: gera e descarta pedaços em volta */
+        /* Velocidade horizontal desejada */
+    float velocidadeDesejada = VELOCIDADE;
+
+        if (teclas['r'])
+            velocidadeDesejada *= FATOR_CORRIDA;
+
+        float alvoX = mx * velocidadeDesejada;
+        float alvoZ = mz * velocidadeDesejada;
+
+        /* Acelera enquanto há movimento; desacelera ao soltar */
+        float resposta = comprimento > 0.0f ? 8.0f : 12.0f;
+        float fator = fminf(1.0f, resposta * dt);
+
+        velocidadeJogadorX += (alvoX - velocidadeJogadorX) * fator;
+        velocidadeJogadorZ += (alvoZ - velocidadeJogadorZ) * fator;
+
+        float antesX = jogadorX, antesZ = jogadorZ;
+
+        /* Física vertical continua independente */
+        int estavaNoChao = jogadorNoChao;
+        float velocidadeImpacto = velocidadeY;
+
+        int bloqueios = moveJogador(
+            velocidadeJogadorX * dt,
+            velocidadeY * dt,
+            velocidadeJogadorZ * dt
+        );
+
+        if (bloqueios & BLOQ_X)
+            velocidadeJogadorX = 0.0f;
+
+        if (bloqueios & BLOQ_Z)
+            velocidadeJogadorZ = 0.0f;
+
+        if (!estavaNoChao && jogadorNoChao && velocidadeImpacto < -2.0f) {
+            int solo = materialDeApoio();       /* poeira e passo ao aterrissar */
+            if (solo != AGUA && solo != VAZIO) s11_land(jogadorX, jogadorY, jogadorZ, solo);
+        }
+        atualizaPedacos();      /* semana 12: gera e descarta pedaços em volta */
 
     /* animação: quanto o personagem realmente andou no chão (a colisão
        pode ter recusado parte do movimento) */
